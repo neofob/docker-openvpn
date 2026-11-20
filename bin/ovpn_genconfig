@@ -381,7 +381,21 @@ cat $TMP_PUSH_CONFIGFILE >> "$conf"
 # Append optional OTP authentication support
 if [ -n "${OVPN_OTP_AUTH:-}" ]; then
     echo -e "\n\n# Enable OTP+PAM for user authentication" >> "$conf"
-    echo "plugin /usr/lib/openvpn/plugins/openvpn-plugin-auth-pam.so openvpn" >> "$conf"
+    # Locate the PAM auth plugin: it is shipped in /usr/lib/openvpn/plugins/
+    # on Alpine but in /usr/lib/openvpn/ on Debian.
+    pam_plugin=""
+    for candidate in /usr/lib/openvpn/plugins/openvpn-plugin-auth-pam.so \
+                     /usr/lib/openvpn/openvpn-plugin-auth-pam.so; do
+        if [ -f "$candidate" ]; then
+            pam_plugin="$candidate"
+            break
+        fi
+    done
+    if [ -z "$pam_plugin" ]; then
+        echo "Error: openvpn-plugin-auth-pam.so not found, cannot enable OTP authentication" >&2
+        exit 1
+    fi
+    echo "plugin $pam_plugin openvpn" >> "$conf"
     echo "reneg-sec 0" >> "$conf"
 fi
 

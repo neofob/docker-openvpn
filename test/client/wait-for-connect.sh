@@ -11,8 +11,10 @@ if [ ! -c /dev/net/tun ]; then
     mknod /dev/net/tun c 10 200
 fi
 
-# Run in background using bash job management, setup trap to clean-up
-trap "{ jobs -p | xargs -r kill; wait; }" EXIT
+# Run in background using bash job management, setup trap to clean-up.
+# Use the shell builtin kill: the image does not ship a /bin/kill binary
+# (unlike busybox-based images), so "xargs kill" would fail.
+trap '{ for j in $(jobs -p); do kill "$j" 2>/dev/null; done; wait; }' EXIT
 openvpn --config "$OPENVPN_CONFIG" --management 127.0.0.1 9999 &
 
 # Spin waiting for interface to exist signifying connection

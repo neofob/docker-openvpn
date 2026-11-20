@@ -15,7 +15,7 @@ docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG ovpn_genconfig -u udp://$SERV_IP
 # nopass is insecure
 docker run -v $OVPN_DATA:/etc/openvpn --rm -it -e "EASYRSA_BATCH=1" -e "EASYRSA_REQ_CN=Travis-CI Test CA" $IMG ovpn_initpki nopass
 
-docker run -v $OVPN_DATA:/etc/openvpn --rm -it $IMG easyrsa build-client-full $CLIENT nopass
+docker run -v $OVPN_DATA:/etc/openvpn --rm -it -e "EASYRSA_BATCH=1" $IMG easyrsa build-client-full $CLIENT nopass
 
 docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG ovpn_getclient $CLIENT | tee $CLIENT_DIR/config.ovpn
 
@@ -27,10 +27,16 @@ docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG ovpn_listclients | grep $CLIENT
 trap "{ jobs -p | xargs -r kill; wait; }" EXIT
 docker run --name "ovpn-test" -v $OVPN_DATA:/etc/openvpn --rm -e DEBUG --cap-add=NET_ADMIN $IMG &
 
-for i in $(seq 10); do
-    SERV_IP_INTERNAL=$(docker inspect --format '{{ .NetworkSettings.IPAddress }}' "ovpn-test" 2>/dev/null || true)
-    test -n "$SERV_IP_INTERNAL" && break
-    sleep 0.1
+for i in $(seq 30); do
+    SERV_IP_INTERNAL=$(docker inspect --format '{{range $k,$v := .NetworkSettings.Networks}}{{if $v.IPAddress}}{{$v.IPAddress}}{{end}}{{end}}' "ovpn-test" 2>/dev/null || true)
+    # While the container is being created the daemon may report a
+    # transient placeholder ("invalid IP") or partial value; only accept a
+    # single dotted-quad IPv4 address.
+    if [ "$(printf '%s\n' "$SERV_IP_INTERNAL" | wc -l)" -le 1 ] && \
+       printf '%s' "$SERV_IP_INTERNAL" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
+        break
+    fi
+    sleep 0.2
 done
 sed -i -e s:$SERV_IP:$SERV_IP_INTERNAL:g ${CLIENT_DIR}/config.ovpn
 

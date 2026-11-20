@@ -13,7 +13,7 @@ test_config() {
     local needle="${2}"
     local file="${1}"
 
-    busybox grep -q "${needle}" "${file}"
+    grep -q "${needle}" "${file}"
     if [ $? -ne 0 ]; then
         abort "==> Config match not found: ${needle}"
     fi
@@ -26,7 +26,7 @@ test_not_config() {
     local needle="${2}"
     local file="${1}"
 
-    busybox grep -vq "${needle}" "${file}"
+    grep -vq "${needle}" "${file}"
     if [ $? -ne 0 ]; then
         abort "==> Config match found: ${needle}"
     fi
@@ -82,7 +82,7 @@ test_config "${SERVER_CONF}" '^push\s\+"route\s\+172.22.22.0\s\+255.255.255.0"'
 
 ## Test for default
 # 8. Should see default route if none provided
-test_config "${SERVER_CONF}" "^route\s\+192.168.254.0\s\+255.255.255.0"
+test_config "${SERVER_CONF}" "^route\s\+192.168.42.0\s\+255.255.255.0"
 
 # 9. Should see a push of 'block-outside-dns' by default
 test_config "${SERVER_CONF}" '^push\s\+"block-outside-dns"'

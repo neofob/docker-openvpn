@@ -17,7 +17,7 @@
 
 RESOLVCONF=/sbin/resolvconf
 if [ ! -x "$RESOLVCONF" ] ; then
-    logger "[OpenVPN:update-resolve-conf] missing binary /sbin/resolvconf";
+    logger "[OpenVPN:update-resolve-conf] missing binary /sbin/resolvconf" 2>/dev/null || true
     RESOLVCONF="";
 fi
 
@@ -48,6 +48,33 @@ case "$script_type" in
 			fi
 		fi
 	done
+
+	# When used as a server hook, OpenVPN does not pass the server's own
+	# "push" options to the up script (foreign_option_* only contains
+	# options pushed by the peer). Fall back to the DNS servers this
+	# server pushes to its clients so the container resolves names the
+	# same way its clients do.
+	#
+	# OpenVPN runs up/down scripts with a restricted environment that does
+	# not include the container's ENV variables, so derive the data
+	# directory from the config path OpenVPN provides unless OPENVPN is
+	# explicitly set (e.g. via a "setenv" directive in the config).
+	OPENVPN_DIR="${OPENVPN:-$(dirname "${config:-/etc/openvpn/openvpn.conf}")}"
+	if [ -z "$NMSRVRS" ] && [ -r "${OPENVPN_DIR}/ovpn_env.sh" ]; then
+		. "${OPENVPN_DIR}/ovpn_env.sh"
+		# Only apply the pushed DNS when DNS push is not disabled (-D).
+		if [ "${OVPN_DNS:-1}" != "0" ] && [ -n "${OVPN_DNS_SERVERS:-}" ]; then
+			for i in ${OVPN_DNS_SERVERS[@]+"${OVPN_DNS_SERVERS[@]}"}; do
+				NMSRVRS="${NMSRVRS:+$NMSRVRS }$i"
+			done
+		fi
+	fi
+
+	# Nothing to apply: leave the existing resolv.conf untouched.
+	if [ -z "$NMSRVRS" ] && [ -z "$SRCHS" ]; then
+		exit 0
+	fi
+
 	R=""
 	[ "$SRCHS" ] && R="search $SRCHS
 "
@@ -55,16 +82,29 @@ case "$script_type" in
         	R="${R}nameserver $NS
 "
 	done
+	# Remember the previous state so the down script can restore it.
 	if [ -n "$RESOLVCONF" ]; then
 		echo -n "$R" | "$RESOLVCONF" -a "${dev}.openvpn"
 	else
+		[ -f /etc/resolv.conf ] && cp /etc/resolv.conf /etc/resolv.conf.openvpn-backup
 		echo -n "$R" > /etc/resolv.conf
 	fi
 	;;
   down)
+	# The down script runs after openvpn has dropped privileges (e.g. to
+	# "nobody"), so it may not be able to modify /etc/resolv.conf or
+	# remove the backup. This is best effort: if we cannot restore the
+	# previous state, leave the (still valid) pushed DNS in place and
+	# exit quietly instead of failing the shutdown.
 	if [ -n "$RESOLVCONF" ]; then
-		"$RESOLVCONF" -d "${dev}.openvpn"
+		"$RESOLVCONF" -d "${dev}.openvpn" 2>/dev/null || true
+	elif [ -f /etc/resolv.conf.openvpn-backup ]; then
+		# The subshell silences the shell's own "Permission denied"
+		# message for the failed redirect, which 2>/dev/null on cat
+		# alone would not cover.
+		if (cat /etc/resolv.conf.openvpn-backup > /etc/resolv.conf) 2>/dev/null; then
+			rm -f /etc/resolv.conf.openvpn-backup 2>/dev/null || true
+		fi
 	fi
 	;;
 esac
-
