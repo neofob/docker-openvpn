@@ -24,8 +24,25 @@ fi
 cn="$1"
 parm="$2"
 
+if [ -z "$cn" ]; then
+    echo "Usage: ovpn_getclient CN [separated|combined|combined-save]" >&2
+    exit 1
+fi
+
+# The common name is used to build file paths (private/, issued/,
+# clients/) and is written verbatim into the client configuration, so
+# reject anything that could escape the expected directories.
+if [[ "$cn" == */* || "$cn" == *..* || "$cn" == .* ]]; then
+    echo "Invalid common name \"${cn}\"" >&2
+    exit 1
+fi
+
 if [ ! -f "$EASYRSA_PKI/private/${cn}.key" ]; then
     echo "Unable to find \"${cn}\", please try again or generate the key first" >&2
+    exit 1
+fi
+if [ ! -f "$EASYRSA_PKI/issued/${cn}.crt" ]; then
+    echo "Unable to find certificate for \"${cn}\", please try again or generate the key first" >&2
     exit 1
 fi
 
@@ -50,17 +67,17 @@ remote $OVPN_CN $OVPN_PORT $OVPN_PROTO"
     if [ "$mode" == "combined" ]; then
         echo "
 <key>
-$(cat $EASYRSA_PKI/private/${cn}.key)
+$(cat "$EASYRSA_PKI/private/${cn}.key")
 </key>
 <cert>
-$(openssl x509 -in $EASYRSA_PKI/issued/${cn}.crt)
+$(openssl x509 -in "$EASYRSA_PKI/issued/${cn}.crt")
 </cert>
 <ca>
-$(cat $EASYRSA_PKI/ca.crt)
+$(cat "$EASYRSA_PKI/ca.crt")
 </ca>
 key-direction 1
 <tls-auth>
-$(cat $EASYRSA_PKI/ta.key)
+$(cat "$EASYRSA_PKI/ta.key")
 </tls-auth>
 "
     elif [ "$mode" == "separated" ]; then

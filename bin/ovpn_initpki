@@ -10,7 +10,18 @@ fi
 
 set -e
 
+if [ -z "$OPENVPN" ]; then
+    export OPENVPN="$PWD"
+fi
+if [ ! -r "$OPENVPN/ovpn_env.sh" ]; then
+    echo "Could not read $OPENVPN/ovpn_env.sh. Run ovpn_genconfig first." >&2
+    exit 1
+fi
 source "$OPENVPN/ovpn_env.sh"
+if [ -z "$OVPN_CN" ]; then
+    echo "OVPN_CN is not set in $OPENVPN/ovpn_env.sh. Run ovpn_genconfig first." >&2
+    exit 1
+fi
 
 # Specify "nopass" as arg[2] to make the CA insecure (not recommended!)
 nopass=$1

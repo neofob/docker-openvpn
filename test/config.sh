@@ -15,5 +15,6 @@ imageTests+=(
         otp
 	iptables
 	revocation
+	listclients
 	'
 )
