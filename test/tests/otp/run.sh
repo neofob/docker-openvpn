@@ -27,8 +27,10 @@ docker run -v $OVPN_DATA:/etc/openvpn --rm -it -e "EASYRSA_BATCH=1" $IMG easyrsa
 
 # Generate OTP credentials for user named test, should return QR code for test user
 docker run -v $OVPN_DATA:/etc/openvpn --rm -it $IMG ovpn_otp_user $OTP_USER | tee $CLIENT_DIR/qrcode.txt
-# Ensure a chart link is printed in client OTP configuration
-grep 'https://www.google.com/chart' $CLIENT_DIR/qrcode.txt || abort 'Link to chart not generated'
+# Ensure a verification code is printed in client OTP configuration.
+# Note: recent google-authenticator releases no longer print the long
+# deprecated https://www.google.com/chart link, so it must not be asserted.
+grep 'Your verification code for code 1 is' $CLIENT_DIR/qrcode.txt || abort 'Verification code is missing'
 grep 'Your new secret key is:' $CLIENT_DIR/qrcode.txt || abort 'Secret key is missing'
 # Extract an emergency code from textual output, grepping for line and trimming spaces
 OTP_TOKEN=$(grep -A1 'Your emergency scratch codes are' $CLIENT_DIR/qrcode.txt | tail -1 | tr -d '[[:space:]]')
@@ -45,6 +47,10 @@ docker run -v $OVPN_DATA:/etc/openvpn --rm $IMG ovpn_getclient $CLIENT | sed 's/
 
 # Ensure reneg-sec 0 in client config when two factor is enabled
 grep 'reneg-sec 0' $CLIENT_DIR/config.ovpn || abort 'reneg-sec not set to 0 in client config'
+
+# auth-nocache must appear exactly once in the client config
+nocache_count=$(grep -c '^auth-nocache' $CLIENT_DIR/config.ovpn)
+[ "$nocache_count" -eq 1 ] || abort "auth-nocache appears $nocache_count times in client config, expected 1"
 
 #
 # Fire up the server

@@ -2,7 +2,10 @@
 ## @licence MIT <http://opensource.org/licenses/MIT>
 ## @author Copyright (C) 2015 Robin Schneider <ypid@riseup.net>
 
-set -e
+# pipefail: without it, "tar cf ... | tar xf ..." reports the exit
+# status of the *extracting* tar only, so a failed read (missing file)
+# would silently produce a truncated backup.
+set -eo pipefail
 
 if [ -z "$OPENVPN" ]; then
     export OPENVPN="$PWD"
@@ -36,8 +39,9 @@ if [ -f "${OPENVPN}/pki/crl.pem" ]; then
     FILES+=("pki/crl.pem")
 fi
 
-# Ensure the ccd directory exists, even if empty
-mkdir -p "ccd"
+# Ensure the ccd directory exists, even if empty (in the data dir, not
+# in the current working directory)
+mkdir -p "${OPENVPN}/ccd"
 
 # rsync isn't available to keep size down
 # cp --parents isn't in busybox version

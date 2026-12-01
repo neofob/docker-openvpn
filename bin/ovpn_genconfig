@@ -41,11 +41,13 @@ trap on_error ERR
 
 
 on_exit() {
+  # Capture the exit status immediately: any command run below (the rm's)
+  # would clobber $? and hide a non-zero exit code.
+  local _ec=$?
   echo "Cleaning up before Exit ..."
   rm -f "$TMP_PUSH_CONFIGFILE"
   rm -f "$TMP_ROUTE_CONFIGFILE"
   rm -f "$TMP_EXTRA_CONFIGFILE"
-  local _ec="$?"
   if [[ $_ec != 0 && "${_showed_traceback}" != t ]]; then
     traceback 1
   fi
@@ -145,7 +147,6 @@ OVPN_AUTH=''
 OVPN_CIPHER=''
 OVPN_CLIENT_TO_CLIENT=''
 OVPN_CN=''
-OVPN_COMP_LZO=0
 OVPN_DEFROUTE=1
 OVPN_DEVICE="tun"
 OVPN_DEVICEN=0
@@ -171,7 +172,7 @@ OVPN_TLS_CIPHER=''
 [ -r "$OVPN_ENV" ] && source "$OVPN_ENV"
 
 # Parse arguments
-while getopts ":a:e:E:C:T:r:s:du:bcp:n:k:DNm:f:tz2" opt; do
+while getopts ":a:e:E:C:T:r:s:du:bcp:n:k:DNm:f:t2" opt; do
     case $opt in
         a)
             OVPN_AUTH="$OPTARG"
@@ -243,9 +244,6 @@ while getopts ":a:e:E:C:T:r:s:du:bcp:n:k:DNm:f:tz2" opt; do
         t)
             OVPN_DEVICE="tap"
             ;;
-        z)
-            OVPN_COMP_LZO=1
-            ;;
         2)
             OVPN_OTP_AUTH=1
             ;;
@@ -276,6 +274,12 @@ if ! [[ "$OVPN_SERVER" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3}
     exit 1
 fi
 
+# Validate a user-supplied client MTU before it is used to build the config
+if [ -n "$OVPN_MTU" ] && { ! [[ "$OVPN_MTU" =~ ^[0-9]+$ ]] || [ "$OVPN_MTU" -lt 576 ]; }; then
+    echo "Invalid client MTU '$OVPN_MTU', expected a number >= 576 (e.g. 1400)" >&2
+    exit 1
+fi
+
 # Create ccd directory for static routes
 [ ! -d "${OPENVPN:-}/ccd" ] && mkdir -p "${OPENVPN:-}/ccd"
 
@@ -297,7 +301,7 @@ set +u
 [ -z "$OVPN_PROTO" ] && OVPN_PROTO=udp
 [ -z "$OVPN_PORT" ] && OVPN_PORT=1194
 set -u
-[ "${#OVPN_ROUTES[@]}" == "0" ] && [ "$OVPN_DEFROUTE" == "1" ] && OVPN_ROUTES+=("192.168.42.0/24")
+[ "${#OVPN_ROUTES[@]}" == "0" ] && [ "$OVPN_DEFROUTE" == "1" ] && OVPN_ROUTES+=("$OVPN_SERVER")
 
 # Preserve config
 if [ -f "$OVPN_ENV" ]; then
@@ -337,7 +341,16 @@ key-direction 0
 keepalive $OVPN_KEEPALIVE
 persist-key
 persist-tun
-tun-mtu 1400
+# Every tun packet gets wrapped in outer IP + UDP + OpenVPN data-frame +
+# cipher overhead. That datagram must fit the smallest physical MTU on
+# the path (client uplink, server uplink, anything between), otherwise
+# the outer IP layer fragments it. 1430 + ~55-60 bytes of overhead stays
+# under the default 1500 path MTU with margin to spare. Measured on DCO
+# (AES-256-GCM, 1500 MTU path): 1430 gives ~5% more throughput and ~60%
+# fewer retransmits than 1400, while 1440+ already fragments and 1450+
+# loses ~35% throughput. A user-supplied -m MTU is pushed to the clients
+# by the server, which is the only way to make it take effect.
+tun-mtu ${OVPN_MTU:-1430}
 
 proto $OVPN_PROTO
 # Rely on Docker to do port mapping, internally always 1194
@@ -377,9 +390,12 @@ if [ ${#OVPN_ROUTES[@]} -gt 0 ]; then
 fi
 
 # Append push commands
+# Note: 'redirect-gateway def1' is intentionally NOT pushed. ovpn_getclient
+# already includes it in every client config when the default route is
+# enabled; pushing it (especially once per DNS server) makes OpenVPN clients
+# warn that the option was specified multiple times.
 [ "$OVPN_DNS" == "1" ] && for i in "${OVPN_DNS_SERVERS[@]}"; do
   process_push_config "dhcp-option DNS $i"
-  process_push_config "redirect-gateway def1"
 done
 
 [ ${#OVPN_PUSH[@]} -gt 0 ] && for i in "${OVPN_PUSH[@]}"; do

@@ -26,6 +26,9 @@ fi
 
 echo "name,begin,end,status"
 for name in issued/*.crt; do
+    # With no certificates issued, the glob does not expand and the
+    # literal "issued/*.crt" would be passed to openssl below.
+    [ -e "$name" ] || continue
     path=$name
     begin=$(openssl x509 -noout -startdate -in "$path" | awk -F= '{ print $2 }')
     end=$(openssl x509 -noout -enddate -in "$path" | awk -F= '{ print $2 }')

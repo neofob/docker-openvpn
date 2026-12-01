@@ -28,4 +28,8 @@ COPY ./otp/openvpn /etc/pam.d/
 
 # Copy update-resolv-conf script to /etc/openvpn for OpenVPN up/down hooks
 COPY ./bin/update-resolv-conf /etc/openvpn/
-RUN chmod a+x /etc/openvpn/update-resolv-conf
+RUN chmod a+x /etc/openvpn/update-resolv-conf && \
+    # Keep a canonical copy outside the /etc/openvpn volume: a bind-mounted
+    # volume hides the copy above, so ovpn_run restores it from here when
+    # it is missing.
+    install -Dm 0755 /etc/openvpn/update-resolv-conf /usr/local/share/openvpn/update-resolv-conf

@@ -16,5 +16,6 @@ imageTests+=(
 	iptables
 	revocation
 	listclients
+	bindmount
 	'
 )

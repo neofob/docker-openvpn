@@ -27,8 +27,10 @@ test_not_config() {
     local needle="${2}"
     local file="${1}"
 
-    grep -vq "${needle}" "${file}"
-    if [ $? -ne 0 ]; then
+    # 'grep -vq' would exit 0 as long as ANY line fails to match, so the
+    # absence check must test for presence and invert the result.
+    grep -q "${needle}" "${file}"
+    if [ $? -eq 0 ]; then
         abort "==> Config match found: ${needle}"
     fi
 }
@@ -56,6 +58,11 @@ ovpn_getclient test1 > "${TEST1_OVPN}"
 
 # 1. client MTU
 test_config "${TEST1_OVPN}" "^tun-mtu\s\+1337"
+
+# 1b. The server must carry the requested client MTU: clients adopt the
+# tun-mtu pushed by the server, so a local-only tun-mtu in the client
+# config has no effect.
+test_config "${SERVER_CONF}" "^tun-mtu\s\+1337"
 
 
 #

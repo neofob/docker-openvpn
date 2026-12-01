@@ -13,8 +13,13 @@ if [ -z "$EASYRSA_PKI" ]; then
     export EASYRSA_PKI="$OPENVPN/pki"
 fi
 
-pushd "$EASYRSA_PKI"
+# pushd/popd print the directory they change to; keep this script's
+# stdout clean so its output can be redirected or captured.
+pushd "$EASYRSA_PKI" >/dev/null
 for name in issued/*.crt; do
+    # With no certificates issued, the glob does not expand and the
+    # literal "issued/*.crt" would be treated as a common name below.
+    [ -e "$name" ] || continue
     name=${name%.crt}
     name=${name#issued/}
     if [ "$name" != "$OVPN_CN" ]; then
@@ -22,4 +27,4 @@ for name in issued/*.crt; do
         ovpn_getclient "$name" combined-save
     fi
 done
-popd
+popd >/dev/null
